@@ -96,7 +96,7 @@ async function doRegister(f){
  if(d.pw!==d.pw2)return setMsg('Les mots de passe ne correspondent pas.');
  const t=await sb.rpc('phone_taken',{p:phone});
  if(t.data===true)return setMsg('Ce numéro est déjà utilisé.');
- const {data,error}=await sb.auth.signUp({email,password:d.pw,options:{data:{nom,phone}}});
+ const {data,error}=await sb.auth.signUp({email,password:d.pw,options:{data:{nom,phone},emailRedirectTo:'https://familiaplateforme.netlify.app/'}});
  if(error)return setMsg(/registered|already/i.test(error.message)?'Cette adresse e-mail est déjà utilisée.':'Inscription impossible : '+error.message);
  if(!data.session)setMsg('Compte créé. Confirmez votre e-mail pour continuer.',1);
 }
@@ -104,7 +104,7 @@ async function doForgot(f){
  const d=Object.fromEntries(new FormData(f));let em=(d.email||'').trim().toLowerCase();const ph=normPhone(d.phone);
  if(!em&&!ph)return setMsg('Indiquez votre téléphone ou votre e-mail.');
  if(!em){const r=await sb.rpc('email_for_phone',{p:ph});em=r.data||''}
- if(em)await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+ if(em)await sb.auth.resetPasswordForEmail(em,{redirectTo:'https://familiaplateforme.netlify.app/'});
  setMsg('Si ce compte existe, un e-mail de réinitialisation vient d’être envoyé.',1);
 }
 async function doRecover(f){
