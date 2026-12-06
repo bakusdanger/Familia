@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FAMILIA</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#f4f8f5;--card:#fff;--ink:#12281d;--mut:#55695d;--g:#14532d;--g2:#e3f0e7;--line:#d3e0d7;--red:#a32a2a;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1a13;--card:#16261c;--ink:#e8f1ea;--mut:#9bb1a3;--g:#4ade80;--g2:#1d3426;--line:#2a4234;--red:#f08a8a;--on:#0e1a13}}
+body{font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+header{background:var(--g);color:var(--on);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:20px;letter-spacing:.14em}#who{font-size:12px;opacity:.9}
+nav{display:flex;gap:6px;padding:10px 12px;overflow-x:auto;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;color:var(--mut);padding:8px 13px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--g2);color:var(--g);font-weight:600}
+main{max-width:860px;margin:0 auto;padding:18px 14px 40px}
+h2{font-size:18px;margin:6px 0 12px;color:var(--g)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.mut{color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat b{display:block;font-size:24px;color:var(--g)}
+.tag{display:inline-block;font-size:11px;background:var(--g2);color:var(--g);border-radius:6px;padding:1px 8px;margin-left:6px}
+form{display:grid;gap:8px;margin-bottom:14px}
+input,select,textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%}
+.btn{background:var(--g);color:var(--on);border:0;border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}
+.btn:disabled{opacity:.6}
+.del{background:none;border:0;color:var(--red);cursor:pointer;font-size:13px}
+ul.tree{list-style:none;padding-left:18px;border-left:2px solid var(--line)}ul.tree.root{padding-left:0;border:0}ul.tree li{margin:6px 0}
+.pos{color:var(--g)}.neg{color:var(--red)}
+.note{background:var(--g2);border-radius:10px;padding:10px;font-size:13px}
+.auth{max-width:420px;margin:24px auto;padding:22px}.auth form{margin:12px 0}
+.pw{position:relative}.pw input{padding-right:84px}
+.pw button{position:absolute;right:6px;top:7px;border:0;background:var(--g2);color:var(--g);border-radius:6px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer}
+.err{color:var(--red);font-size:13px;min-height:18px}.err.ok{color:var(--g)}
+.link{background:none;border:0;color:var(--g);cursor:pointer;font:inherit;text-decoration:underline;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>FAMILIA</h1><div><span id="who"></span><button id="out" class="del" style="color:inherit;margin-left:10px" hidden>Déconnexion</button></div></header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<script>
+const SB_URL='https://ijsvmhodhjwsriknrmky.supabase.co',SB_KEY='sb_publishable_NizfJOx6Y7xlOHvbbl55uA_6ZX7OzbD';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const T={members:'fam_members',events:'events',ann:'announcements',fin:'finances'};
+const TABS=[['home','Accueil'],['members','Membres'],['tree','Arbre'],['events','Événements'],['ann','Annonces'],['fin','Finances'],['req','Demandes']];
+const ROLES={super:'Super Administrateur',admin:'Administrateur',tresorier:'Trésorier',membre:'Membre'};
+const S={members:[],events:[],ann:[],fin:[],accs:[]};
+let tab='home',me=null,mode='login',stage='loading';
+const $=s=>document.querySelector(s);
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
+const fdate=d=>{try{return new Date(d).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d}};
+const day=d=>String(d||'').slice(0,10);
+const isSuper=()=>me&&me.role==='super',canEdit=()=>me&&['super','admin'].includes(me.role),canFin=()=>me&&['super','tresorier'].includes(me.role);
+const normPhone=v=>(v||'').replace(/[^\d+]/g,'');
+const empty=t=>`<div class="card mut">${t}</div>`;
+const setMsg=(t,ok)=>{const e=$('#er');if(e){e.textContent=t;e.className='err'+(ok?' ok':'')}};
+const delBtn=(c,id,ok)=>ok?`<button class="del" data-c="${c}" data-id="${esc(id)}">Supprimer</button>`:'';
+const form=(c,fields,label,ok)=>ok?`<form data-c="${c}"><div class="note">Réservé aux responsables : ${label}</div>${fields}<button class="btn" type="submit">Ajouter</button></form>`:'';
+
+async function loadAll(){
+ const q=t=>sb.from(T[t]).select('*');
+ const [m,e,a,f]=await Promise.all([q('members'),q('events'),q('ann'),q('fin')]);
+ S.members=m.data||[];S.events=e.data||[];S.ann=a.data||[];S.fin=f.data||[];
+ if(isSuper()){const p=await sb.from('profiles').select('*').order('created_at');S.accs=p.data||[]}
+}
+async function boot(session){
+ if(stage==='recover')return;
+ if(!session){me=null;stage='auth';$('#out').hidden=true;render();return}
+ const {data}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();
+ me=data;
+ if(!me){stage='pending'}else{stage=me.status==='approved'?'ok':me.status==='rejected'?'rejected':'pending'}
+ $('#out').hidden=false;
+ if(stage==='ok'){await loadAll();$('#who').textContent=ROLES[me.role]+' · '+me.nom}else $('#who').textContent='';
+ render();
+}
+async function logout(){await sb.auth.signOut();mode='login';stage='auth'}
+async function doLogin(f){
+ const d=Object.fromEntries(new FormData(f));let em=(d.email||'').trim().toLowerCase();const ph=normPhone(d.phone);
+ if(!em&&!ph)return setMsg('Indiquez votre téléphone ou votre e-mail.');
+ if(!em){const r=await sb.rpc('email_for_phone',{p:ph});em=r.data||''}
+ if(!em)return setMsg('Identifiants incorrects.');
+ const {error}=await sb.auth.signInWithPassword({email:em,password:d.pw});
+ if(error)return setMsg(/confirm/i.test(error.message)?'Confirmez d’abord votre e-mail (vérifiez votre boîte).':'Identifiants incorrects.');
+}
+async function doRegister(f){
+ const d=Object.fromEntries(new FormData(f));const nom=d.nom.trim(),phone=normPhone(d.phone),email=d.email.trim().toLowerCase();
+ if(nom.split(/\s+/).length<2)return setMsg('Indiquez votre nom et votre prénom.');
+ if(phone.replace(/\D/g,'').length<8)return setMsg('Numéro de téléphone invalide.');
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return setMsg('Adresse e-mail invalide.');
+ if(d.pw.length<8||!/\d/.test(d.pw)||!/[a-zA-Z]/.test(d.pw))return setMsg('Mot de passe : 8 caractères minimum, avec lettres et chiffres.');
+ if(d.pw!==d.pw2)return setMsg('Les mots de passe ne correspondent pas.');
+ const t=await sb.rpc('phone_taken',{p:phone});
+ if(t.data===true)return setMsg('Ce numéro est déjà utilisé.');
+ const {data,error}=await sb.auth.signUp({email,password:d.pw,options:{data:{nom,phone}}});
+ if(error)return setMsg(/registered|already/i.test(error.message)?'Cette adresse e-mail est déjà utilisée.':'Inscription impossible : '+error.message);
+ if(!data.session)setMsg('Compte créé. Confirmez votre e-mail pour continuer.',1);
+}
+async function doForgot(f){
+ const d=Object.fromEntries(new FormData(f));let em=(d.email||'').trim().toLowerCase();const ph=normPhone(d.phone);
+ if(!em&&!ph)return setMsg('Indiquez votre téléphone ou votre e-mail.');
+ if(!em){const r=await sb.rpc('email_for_phone',{p:ph});em=r.data||''}
+ if(em)await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+ setMsg('Si ce compte existe, un e-mail de réinitialisation vient d’être envoyé.',1);
+}
+async function doRecover(f){
+ const d=Object.fromEntries(new FormData(f));
+ if(d.pw.length<8||!/\d/.test(d.pw)||!/[a-zA-Z]/.test(d.pw))return setMsg('Mot de passe : 8 caractères minimum, avec lettres et chiffres.');
+ if(d.pw!==d.pw2)return setMsg('Les mots de passe ne correspondent pas.');
+ const {error}=await sb.auth.updateUser({password:d.pw});
+ if(error)return setMsg('Échec : '+error.message);
+ stage='loading';mode='login';const {data}=await sb.auth.getSession();boot(data.session);
+}
+function renderAuth(){
+ $('#nav').innerHTML='';const m=$('#main');const box=h=>{m.innerHTML='<div class="auth card">'+h+'</div>'};
+ if(stage==='loading')return box('<p class="mut">Chargement…</p>');
+ if(stage==='pending'||stage==='rejected'){const p=stage==='pending';
+  box(`<h2>${p?'En attente de validation':'Inscription refusée'}</h2><p class="mut">${p?'Le Super Administrateur doit approuver votre compte. Cette page se met à jour toute seule.':'Votre compte n’a pas été validé par le Super Administrateur.'}</p><button class="btn" id="lo">Se déconnecter</button>`);
+  $('#lo').onclick=logout;return}
+ const pw=(n,l,cur)=>`<label class="mut">${l}</label><div class="pw"><input type="password" name="${n}" autocomplete="${cur?'current-password':'new-password'}" required><button type="button" class="eye">Afficher</button></div>`;
+ const id='<input name="phone" type="tel" placeholder="Numéro de téléphone" autocomplete="tel"><input name="email" type="email" placeholder="Adresse e-mail" autocomplete="email">';
+ const er='<div class="err" id="er"></div>';let h;
+ if(mode==='recover')h=`<h2>Nouveau mot de passe</h2><form id="af">${pw('pw','Nouveau mot de passe')}${pw('pw2','Confirmer le mot de passe')}${er}<button class="btn">Enregistrer</button></form>`;
+ else if(mode==='login')h=`<h2>Connexion</h2><form id="af">${id}${pw('pw','Mot de passe',1)}<p class="mut">Renseignez votre téléphone ou votre e-mail.</p>${er}<button class="btn">Se connecter</button></form><p><button class="link" data-m="forgot">Mot de passe oublié ?</button> · <button class="link" data-m="register">Créer un compte</button></p>`;
+ else if(mode==='register')h=`<h2>Inscription</h2><form id="af"><input name="nom" placeholder="Nom et prénom" required autocomplete="name"><input name="phone" type="tel" placeholder="Numéro de téléphone" required autocomplete="tel"><input name="email" type="email" placeholder="Adresse e-mail" required autocomplete="email">${pw('pw','Mot de passe')}${pw('pw2','Confirmer le mot de passe')}${er}<button class="btn">Créer mon compte</button></form><p><button class="link" data-m="login">J’ai déjà un compte</button></p>`;
+ else h=`<h2>Mot de passe oublié</h2><form id="af">${id}${er}<button class="btn">Envoyer la demande</button></form><p><button class="link" data-m="login">Retour à la connexion</button></p>`;
+ box(h);
+ m.querySelectorAll('.eye').forEach(b=>b.onclick=()=>{const i=b.previousElementSibling;i.type=i.type==='password'?'text':'password';b.textContent=i.type==='password'?'Afficher':'Masquer'});
+ m.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;render()});
+ $('#af').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('.btn');btn.disabled=true;
+  try{await ({login:doLogin,register:doRegister,forgot:doForgot,recover:doRecover})[mode](f)}catch(x){setMsg('Une erreur est survenue. Réessayez.')}btn.disabled=false};
+}
+function views(){
+ const today=new Date().toISOString().slice(0,10);
+ const up=S.events.filter(e=>e.date>=today).sort((a,b)=>a.date<b.date?-1:1);
+ const solde=S.fin.reduce((t,f)=>t+(f.type==='depense'?-f.montant:Number(f.montant)),0);
+ const E=canEdit(),F=canFin();
+ return{
+ home:()=>`<h2>Tableau de bord</h2><div class="grid"><div class="card stat"><b>${S.members.length}</b>membres</div><div class="card stat"><b>${up.length}</b>événements à venir</div><div class="card stat"><b>${S.ann.length}</b>annonces</div><div class="card stat"><b class="${solde<0?'neg':''}">${fmt(solde)}</b>caisse commune</div></div>
+  <h2>Dernière annonce</h2>${S.ann.length?(a=>`<div class="card"><b>${esc(a.titre)}</b><p>${esc(a.texte)}</p><div class="mut">${day(a.created_at)}</div></div>`)([...S.ann].sort((a,b)=>b.created_at>a.created_at?1:-1)[0]):empty('Aucune annonce pour le moment.')}
+  <h2>Prochain événement</h2>${up[0]?`<div class="card"><b>${esc(up[0].titre)}</b><div class="mut">${fdate(up[0].date)} · ${esc(up[0].lieu)}</div></div>`:empty('Aucun événement prévu.')}`,
+ members:()=>`<h2>Membres</h2>`+form('members',`<input name="nom" placeholder="Nom complet" required><select name="role"><option>Membre</option><option>Trésorier</option><option>Administrateur</option></select><select name="parent"><option value="">Sans parent (racine de l’arbre)</option>${S.members.map(m=>`<option value="${esc(m.id)}">Enfant de ${esc(m.nom)}</option>`).join('')}</select>`,'ajouter un membre à la famille',E)
+  +(S.members.length?S.members.map(m=>`<div class="card row"><div><b>${esc(m.nom)}</b><span class="tag">${esc(m.role)}</span></div>${delBtn('members',m.id,E)}</div>`).join(''):empty('Aucun membre enregistré.')),
+ tree:()=>{const kids=p=>S.members.filter(m=>(m.parent||'')===p);const walk=p=>{const k=kids(p);return k.length?`<ul class="tree ${p===''?'root':''}">${k.map(m=>`<li><b>${esc(m.nom)}</b>${walk(m.id)}</li>`).join('')}</ul>`:''};
+  return `<h2>Arbre généalogique</h2>`+(S.members.length?`<div class="card">${walk('')}</div>`:empty('Ajoutez des membres pour construire l’arbre.'))},
+ events:()=>`<h2>Événements</h2>`+form('events',`<input name="titre" placeholder="Titre" required><input name="date" type="date" required><input name="lieu" placeholder="Lieu" required>`,'créer un événement',E)
+  +(S.events.length?[...S.events].sort((a,b)=>a.date<b.date?-1:1).map(e=>`<div class="card row"><div><b>${esc(e.titre)}</b><div class="mut">${fdate(e.date)} · ${esc(e.lieu)}</div></div>${delBtn('events',e.id,E)}</div>`).join(''):empty('Aucun événement.')),
+ ann:()=>`<h2>Annonces</h2>`+form('ann',`<input name="titre" placeholder="Titre" required><textarea name="texte" rows="3" placeholder="Message" required></textarea>`,'publier une annonce',E)
+  +(S.ann.length?[...S.ann].sort((a,b)=>b.created_at>a.created_at?1:-1).map(a=>`<div class="card"><div class="row"><b>${esc(a.titre)}</b>${delBtn('ann',a.id,E)}</div><p>${esc(a.texte)}</p><div class="mut">${day(a.created_at)}</div></div>`).join(''):empty('Aucune annonce.')),
+ fin:()=>`<h2>Finances</h2><div class="card stat"><b class="${solde<0?'neg':'pos'}">${fmt(solde)}</b>solde de la caisse commune</div>`
+  +form('fin',`<input name="libelle" placeholder="Libellé (ex. cotisation de décembre)" required><input name="montant" type="number" min="1" placeholder="Montant en FCFA" required><select name="type"><option value="cotisation">Cotisation / entrée</option><option value="depense">Dépense</option></select>`,'enregistrer une opération (Trésorier)',F)
+  +(S.fin.length?[...S.fin].sort((a,b)=>b.created_at>a.created_at?1:-1).map(f=>`<div class="card row"><div><b>${esc(f.libelle)}</b><div class="mut">${day(f.created_at)}</div></div><div class="${f.type==='depense'?'neg':'pos'}">${f.type==='depense'?'−':'+'}${fmt(f.montant)} ${delBtn('fin',f.id,F)}</div></div>`).join(''):empty('Aucune opération.')),
+ req:()=>{const pend=S.accs.filter(a=>a.status==='pending'),ok=S.accs.filter(a=>a.status==='approved'&&a.id!==me.id);
+  const c=(a,b)=>`<div class="card row"><div><b>${esc(a.nom)}</b><div class="mut">${esc(a.phone)} · ${esc(a.email)}</div></div><div>${b}</div></div>`;
+  return `<h2>Demandes d’inscription (${pend.length})</h2>`+(pend.length?pend.map(a=>c(a,`<button class="btn" data-ap="approved" data-id="${esc(a.id)}">Approuver</button> <button class="del" data-ap="rejected" data-id="${esc(a.id)}">Refuser</button>`)).join(''):empty('Aucune demande en attente.'))
+  +`<h2>Membres validés (${ok.length})</h2>`+(ok.length?ok.map(a=>c(a,`<select data-role="${esc(a.id)}">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}"${a.role===k?' selected':''}>${v}</option>`).join('')}</select> <button class="del" data-ap="rejected" data-id="${esc(a.id)}">Révoquer</button>`)).join(''):empty('Aucun compte validé.'))}
+ }}
+function renderApp(){
+ $('#nav').innerHTML=TABS.filter(t=>t[0]!=='req'||isSuper()).map(([k,l])=>`<button data-k="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
+ $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;render()});
+ $('#main').innerHTML=views()[tab]();
+ $('#main').querySelectorAll('form[data-c]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const c=f.dataset.c,d=Object.fromEntries(new FormData(f));
+  if(c==='members'&&!d.parent)d.parent=null;if(d.montant)d.montant=Number(d.montant);
+  const {error}=await sb.from(T[c]).insert(d);if(error){$('#who').textContent='Action refusée';return}f.reset();await loadAll();render()});
+ $('#main').querySelectorAll('.del[data-c]').forEach(b=>b.onclick=async()=>{const {error}=await sb.from(T[b.dataset.c]).delete().eq('id',b.dataset.id);if(error){$('#who').textContent='Suppression refusée';return}await loadAll();render()});
+ $('#main').querySelectorAll('[data-ap]').forEach(b=>b.onclick=async()=>{const {error}=await sb.from('profiles').update({status:b.dataset.ap}).eq('id',b.dataset.id);if(error){$('#who').textContent='Action refusée';return}await loadAll();render()});
+ $('#main').querySelectorAll('select[data-role]').forEach(s=>s.onchange=async()=>{const {error}=await sb.from('profiles').update({role:s.value}).eq('id',s.dataset.role);if(error){$('#who').textContent='Action refusée';return}await loadAll();render()});
+}
+function render(){if(stage!=='ok')renderAuth();else renderApp()}
+$('#out').onclick=logout;
+sb.auth.onAuthStateChange((ev,s)=>{
+ if(ev==='PASSWORD_RECOVERY'){mode='recover';stage='recover';setTimeout(render,0);return}
+ if(['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(ev))setTimeout(()=>boot(s),0)});
+setInterval(async()=>{const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
+ if(stage==='pending'){const {data}=await sb.auth.getSession();if(data.session)boot(data.session)}
+ else if(stage==='ok'){await loadAll();render()}},20000);
+render();
+</script>
+</body>
+</html>
